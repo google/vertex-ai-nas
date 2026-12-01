@@ -14,7 +14,6 @@
 # ==============================================================================
 """Base class to compute NAS model-metrics using a saved-model."""
 
-import functools
 import json
 import logging
 import os
@@ -53,15 +52,17 @@ def get_auth():
 def run_command(args):
   """Returns JSON outputs of process running `args`."""
 
-  logging.info("RunCommand: %s", " ".join(args))
+  logging.info("RunCommand: %s", " ".join(client_utils.redact_args(args)))
   process = subprocess.Popen(
       args, stderr=subprocess.PIPE, stdout=subprocess.PIPE)
   output, error = process.communicate()
   try:
     return json.loads(output)
   except ValueError:
-    print("Command <{}>; Unable to parse json in output <{}> and error <{}>"
-          .format(" ".join(args), output, error))
+    print(
+        "Command <{}>; Unable to parse json in output <{}> and error <{}>"
+        .format(" ".join(client_utils.redact_args(args)), output, error)
+    )
     raise
 
 
@@ -84,7 +85,8 @@ def retry_func(func, max_retry = _MAX_RETRY):
     except Exception as e:  # pylint: disable=broad-except
       logging.warning(
           "%s", "Failed to call {}, in retry({}/{}\n{})".format(
-              func, retry, max_retry, e))
+              getattr(func, "__name__", type(func).__name__), retry, max_retry,
+              e))
       time.sleep(_RETRY_INTERVAL_SECONDS)
   raise Exception("Failed to call function multiple times.")
 
@@ -193,20 +195,16 @@ class ModelMetricsEvaluator(object):
           job_id=self.nas_job_id,
       )
     job = retry_func(
-        functools.partial(
-            run_command,
-            [
-                "curl",
-                "-X",
-                "GET",
-                "-v",
-                "-H",
-                "Authorization: Bearer {}".format(get_auth()),
-                "-H",
-                "Content-Type: application/json",
-                resource_uri,
-            ],
-        )
+        lambda: run_command([
+            "curl",
+            "-X",
+            "GET",
+            "-H",
+            "Authorization: Bearer {}".format(get_auth()),
+            "-H",
+            "Content-Type: application/json",
+            resource_uri,
+        ])
     )
     error = job.get("error", None)
     if error:

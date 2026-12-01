@@ -19,12 +19,12 @@ from __future__ import division
 from __future__ import print_function
 
 import copy
-import functools
 import importlib
 import io
 import json
 import logging
 import os
+import re
 import subprocess
 import sys
 import time
@@ -85,7 +85,10 @@ def retry_func(func, max_retry = _MAX_RETRY):
       logging.warning(
           "%s",
           "Failed to call {}, in retry({}/{}\n{})".format(
-              func, retry, max_retry, e
+              getattr(func, "__name__", type(func).__name__),
+              retry,
+              max_retry,
+              e,
           ),
       )
       time.sleep(_RETRY_INTERVAL_SECONDS)
@@ -107,13 +110,24 @@ def get_auth():
   )
 
 
+_REDACTED_HEADER = "Authorization: <redacted>"
+_AUTH_HEADER_RE = re.compile(r"^(?:-H|--header=)?\s*authorization\s*:", re.I)
+
+
+def redact_args(args):
+  """Returns a copy of `args` with Authorization headers redacted."""
+  return [
+      _REDACTED_HEADER if _AUTH_HEADER_RE.match(arg) else arg for arg in args
+  ]
+
+
 def run_command(
     args, expect_json_output=True, enable_logs=_ENABLE_REQUEST_LOGS
 ):
   """Creates a sub-process running 'args' and returns its JSON outputs."""
 
   if enable_logs:
-    logging.info("Running Command: \n\n%s\n", "\n".join(args))
+    logging.info("Running Command: \n\n%s\n", "\n".join(redact_args(args)))
 
   process = subprocess.Popen(
       args, stderr=subprocess.PIPE, stdout=subprocess.PIPE
@@ -123,7 +137,7 @@ def run_command(
   if process.returncode:
     logging.error(
         "Request failed.\n\n%s\n\nstdout: %s\nstderr: %s\nret: %s\n",
-        "\n".join(args),
+        "\n".join(redact_args(args)),
         output,
         error,
         process.returncode,
@@ -136,8 +150,8 @@ def run_command(
       return json.loads(output)
     except ValueError:
       logging.error(
-          "Command <%s>; Unable to parse json in output <%s> and error <%s>"
-          "\n".join(args),
+          "Command <%s>; Unable to parse json in output <%s> and error <%s>",
+          "\n".join(redact_args(args)),
           output,
           error,
       )
@@ -204,7 +218,6 @@ def get_job_by_resource_name(
       "curl",
       "-X",
       "GET",
-      "-v",
       "-H",
       "Authorization: Bearer {}".format(get_auth()),
       "https://{endpoint}/{version}/{resource_name}".format(
@@ -238,20 +251,16 @@ def get_job(
   )
   # Using a retry when making API call in case a failure happens.
   job = retry_func(
-      functools.partial(
-          run_command,
-          [
-              "curl",
-              "-X",
-              "GET",
-              "-v",
-              "-H",
-              "Authorization: Bearer {}".format(get_auth()),
-              "-H",
-              "Content-Type: application/json",
-              resource_uri,
-          ],
-      )
+      lambda: run_command([
+          "curl",
+          "-X",
+          "GET",
+          "-H",
+          "Authorization: Bearer {}".format(get_auth()),
+          "-H",
+          "Content-Type: application/json",
+          resource_uri,
+      ])
   )
   if check_job_failed and has_job_failed(job):
     raise Exception("Could not get job status.")
@@ -344,7 +353,6 @@ def get_trials_page(
       "curl",
       "-X",
       "GET",
-      "-v",
       "-H",
       "Authorization: Bearer {}".format(get_auth()),
       (
@@ -396,7 +404,6 @@ def start_job(
       "curl",
       "-X",
       "POST",
-      "-v",
       "-H",
       "Content-Type: application/json",
       "-d",
