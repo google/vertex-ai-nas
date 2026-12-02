@@ -1,5 +1,9 @@
 # Vertex AI NAS code release history
 
+## Release on 12/01/2026
+### Fixed issues
+* Updated nas-client.
+
 ## Release on 10/12/2023
 ### Tutorial updates
 * Added troubleshooting and support instructions to tutorial 1.
